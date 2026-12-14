@@ -1,0 +1,39 @@
+{
+  "measured_at": "2026-12-14T15:22:13",
+  "backend": "st",
+  "results": [
+    {
+      "chunks": 1335,
+      "docs_in_top": "8/8",
+      "facts_in_top": "7/8",
+      "baseline_docs": "4/8",
+      "worst_real": 0.647,
+      "best_trap": 0.783,
+      "chunk_size": 400,
+      "overlap": 100,
+      "seconds": 78.9
+    },
+    {
+      "chunks": 919,
+      "docs_in_top": "7/8",
+      "facts_in_top": "7/8",
+      "baseline_docs": "4/8",
+      "worst_real": 0.643,
+      "best_trap": 0.739,
+      "chunk_size": 600,
+      "overlap": 150,
+      "seconds": 75.6
+    },
+    {
+      "chunks": 644,
+      "docs_in_top": "7/8",
+      "facts_in_top": "7/8",
+      "baseline_docs": "4/8",
+      "worst_real": 0.643,
+      "best_trap": 0.773,
+      "chunk_size": 900,
+      "overlap": 225,
+      "seconds": 62.2
+    }
+  ]
+}

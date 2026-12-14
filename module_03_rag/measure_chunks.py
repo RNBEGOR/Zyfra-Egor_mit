@@ -27,14 +27,6 @@ BASE = Path(__file__).parent
 sys.stdout.reconfigure(encoding="utf-8")
 
 DEFAULT_CONFIGS = [(400, 100), (600, 150), (900, 225)]
-METRIC_PATTERNS = {
-    "docs_in_top": r"Нужный документ в тройке:\s*(\d+)/(\d+)",
-    "facts_in_top": r"Нужный факт в найденных кусках:\s*(\d+)/(\d+)",
-    "baseline_docs": r"БАЗОВАЯ ЛИНИЯ[\s\S]*?Нужный документ в тройке:\s*(\d+)/(\d+)",
-    "worst_real": r"Худший вопрос ИЗ базы:\s*([\d.]+)",
-    "best_trap": r"Лучший вопрос ВНЕ базы:\s*([\d.]+)",
-    "chunks": r"чанков (\d+)",
-}
 
 
 def run_script(name: str, env_extra: dict) -> str:
@@ -56,16 +48,37 @@ def run_script(name: str, env_extra: dict) -> str:
 
 
 def parse_metrics(text: str) -> dict:
+    """Достаёт метрики из вывода vector_store.py.
+
+    Важно: строка «Нужный документ в тройке» печатается дважды — сначала для поиска по
+    чанкам, потом для базовой линии «по целым документам». Поэтому текст делится по
+    заголовку БАЗОВАЯ ЛИНИЯ, и метрики чанкинга берутся из первой части, а базовая
+    линия — из второй. Иначе колонки показывают одно и то же число.
+    """
+    head, _, tail = text.partition("БАЗОВАЯ ЛИНИЯ")
     out: dict = {}
-    for key, pattern in METRIC_PATTERNS.items():
-        found = re.findall(pattern, text)
-        if not found:
-            continue
-        value = found[-1]
-        if isinstance(value, tuple):
-            out[key] = f"{value[0]}/{value[1]}"
-        else:
-            out[key] = float(value)
+
+    head_docs = re.search(r"Нужный документ в тройке:\s*(\d+)/(\d+)", head)
+    head_facts = re.search(r"Нужный факт в найденных кусках:\s*(\d+)/(\d+)", head)
+    if head_docs:
+        out["docs_in_top"] = f"{head_docs.group(1)}/{head_docs.group(2)}"
+    if head_facts:
+        out["facts_in_top"] = f"{head_facts.group(1)}/{head_facts.group(2)}"
+
+    base_docs = re.search(r"Нужный документ в тройке:\s*(\d+)/(\d+)", tail)
+    if base_docs:
+        out["baseline_docs"] = f"{base_docs.group(1)}/{base_docs.group(2)}"
+
+    worst = re.search(r"Худший вопрос ИЗ базы:\s*([\d.]+)", text)
+    trap = re.search(r"Лучший вопрос ВНЕ базы:\s*([\d.]+)", text)
+    if worst:
+        out["worst_real"] = float(worst.group(1))
+    if trap:
+        out["best_trap"] = float(trap.group(1))
+
+    chunks = re.search(r"чанков (\d+)", text)
+    if chunks:
+        out["chunks"] = int(chunks.group(1))
     return out
 
 

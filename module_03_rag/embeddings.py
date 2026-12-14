@@ -76,7 +76,11 @@ class SentenceTransformerEmbedder(Embedder):
         except Exception:
             self._model = SentenceTransformer(model_name)
         self.name = model_name
-        self.dimension = int(self._model.get_sentence_embedding_dimension())
+        try:
+            dimension = self._model.get_embedding_dimension()
+        except AttributeError:  # в старых версиях метод назывался иначе
+            dimension = self._model.get_sentence_embedding_dimension()
+        self.dimension = int(dimension)
 
     def encode(self, texts, batch_size=64, normalize_embeddings=False, show_progress_bar=False) -> np.ndarray:
         single = isinstance(texts, str)
