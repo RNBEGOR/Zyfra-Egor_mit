@@ -1,14 +1,14 @@
 {
   "alias": "promtech",
-  "collection": "promtech_chunks_20261214_150607",
-  "built_at": "2026-12-14 15:06:11",
+  "collection": "promtech_chunks_20261214_150946",
+  "built_at": "2026-12-14 15:09:52",
   "model": "paraphrase-multilingual-MiniLM-L12-v2",
   "backend": "st",
   "vector_size": 384,
-  "chunk_size": 600,
-  "overlap": 150,
+  "chunk_size": 400,
+  "overlap": 100,
   "documents": 28,
   "records": 176,
-  "chunks": 921,
-  "corpus_fingerprint": "38b91bd23ad2a7a3"
+  "chunks": 1337,
+  "corpus_fingerprint": "df74050e63b1b5f3"
 }

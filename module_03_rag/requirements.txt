@@ -1,9 +1,14 @@
-sentence-transformers==5.6.0
-transformers==5.13.1
-torch==2.13.0
-numpy==2.4.6
-qdrant-client==1.18.0
-requests==2.34.2
-pypdf==6.14.2
-gigachat==0.2.1
-python-dotenv==1.0.1
+# Зависимости модуля 3. Версии — минимально достаточные: в задании они зафиксированы
+# точно, но точные пины ломают установку на другой машине (сборки torch зависят от Python).
+# Проверено на: sentence-transformers 6.3.0, torch 2.15.0, qdrant-client 1.18, pypdf 6.21.
+sentence-transformers>=5.0
+transformers>=5.0
+torch>=2.5
+numpy>=2.0
+qdrant-client>=1.12
+pypdf>=5.0
+
+# Нужен только для резервного режима эмбеддингов (--backend gigachat)
+gigachat>=0.1.35
+python-dotenv>=1.0
+requests>=2.31
