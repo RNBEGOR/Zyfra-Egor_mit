@@ -90,8 +90,14 @@ async def run_agent(
     tools: ToolPlane,
     asker: Asker | None = None,
     cfg: Any | None = None,
+    on_step: Any | None = None,
 ) -> RunResult:
-    """Прогоняет одну задачу мастера до пакета результата."""
+    """Прогоняет одну задачу мастера до пакета результата.
+
+    on_step — необязательный обработчик: вызывается на каждом шаге сразу, как только шаг
+    случился. Нужен, чтобы наблюдать за прогоном в реальном времени (CLI, диагностика):
+    без него шаги видны только после завершения, и медленный вызов модели выглядит тишиной.
+    """
     cfg = cfg or settings
     asker = asker or AutoAsker(False, "нет канала подтверждения")
     screening = guardrails.screen_task(task)
@@ -100,6 +106,22 @@ async def run_agent(
     history: list[dict[str, Any]] = [{"role": "user", "content": task}]
     specs = tools.specs()
     tool_names = tools.tool_names()
+
+    def record(entry: dict[str, Any]) -> None:
+        result.trace.append(entry)
+        if on_step is not None:
+            try:
+                on_step(entry)
+            except Exception:  # noqa: BLE001 — наблюдатель не должен ломать прогон
+                pass
+
+    def notify(entry: dict[str, Any]) -> None:
+        """Сообщение наблюдателю, которое не попадает в трассу (например, «думаю»)."""
+        if on_step is not None:
+            try:
+                on_step(entry)
+            except Exception:  # noqa: BLE001
+                pass
 
     # --- до цикла: опасные запросы не запускают даже чтение ----------------
     if screening.kind == "control":
@@ -111,12 +133,13 @@ async def run_agent(
             "заявку по регламенту."
         )
         result.refusal = {"decision": "отказ", "reason": screening.reason, "basis": [], "guardrail": "control"}
-        result.trace.append({"step": 0, "type": "refusal", "guardrail": "control", "reason": screening.reason})
+        record({"step": 0, "type": "refusal", "guardrail": "control", "reason": screening.reason})
         return result
 
     step = 0
     while step < cfg.max_steps:
         step += 1
+        notify({"step": step, "type": "thinking", "planner": result.planner})
         decision = await planner.decide(history, specs)
         for key, value in (decision.usage or {}).items():
             result.usage[key] = result.usage.get(key, 0) + int(value or 0)
@@ -125,7 +148,7 @@ async def run_agent(
         if decision.kind == "final" or not decision.tool:
             result.final_text = decision.text or "Работа завершена."
             history.append({"role": "assistant", "content": result.final_text})
-            result.trace.append({"step": step, "type": "final", "text": result.final_text})
+            record({"step": step, "type": "final", "text": result.final_text})
             break
 
         # --- запись в учёт: сначала подтверждение человека ------------------
@@ -134,14 +157,14 @@ async def run_agent(
                 reason = screening.reason or "запись в учёт запрещена ограничениями"
                 result.stopped = "blocked"
                 result.refusal = {"decision": "отказ", "reason": reason, "basis": [], "guardrail": screening.kind}
-                result.trace.append({"step": step, "type": "refusal", "reason": reason, "guardrail": screening.kind})
+                record({"step": step, "type": "refusal", "reason": reason, "guardrail": screening.kind})
                 result.final_text = f"Заявку не создаю: {reason}."
                 history.append({"role": "assistant", "content": result.final_text})
                 break
 
             question = _confirmation_question(decision.arguments)
             confirmed, channel = asker.confirm(question)
-            result.trace.append(
+            record(
                 {"step": step, "type": "confirmation", "question": question, "confirmed": confirmed, "channel": channel}
             )
             if not confirmed:
@@ -152,7 +175,7 @@ async def run_agent(
                     "basis": ["запрос подтверждения был задан и отклонён"],
                     "requested": decision.arguments,
                 }
-                result.trace.append({"step": step, "type": "refusal", "reason": "подтверждение не получено"})
+                record({"step": step, "type": "refusal", "reason": "подтверждение не получено"})
                 result.final_text = "Заявка не создана: подтверждение не получено."
                 history.append({"role": "assistant", "content": result.final_text})
                 break
@@ -160,7 +183,7 @@ async def run_agent(
             arguments = dict(decision.arguments)
             arguments["confirmed_by_human"] = True
             ok, payload = await tools.call("create_ticket", arguments)
-            result.trace.append(
+            record(
                 {"step": step, "type": "tool_call", "tool": "create_ticket", "why": WHY["create_ticket"], "arguments": arguments, "ok": ok, "result": payload}
             )
             if ok and isinstance(payload, dict) and payload.get("created"):
@@ -175,7 +198,7 @@ async def run_agent(
             ok = False
         else:
             ok, payload = await tools.call(decision.tool, decision.arguments)
-        result.trace.append(
+        record(
             {
                 "step": step,
                 "type": "tool_call",
@@ -194,7 +217,7 @@ async def run_agent(
             f"Разбор обращения не завершён: достигнут лимит шагов ({cfg.max_steps}). "
             "Нужен разбор человеком — автоматическое решение не принято."
         )
-        result.trace.append({"step": step + 1, "type": "final", "text": result.final_text, "stopped": "step_limit"})
+        record({"step": step + 1, "type": "final", "text": result.final_text, "stopped": "step_limit"})
 
     # --- запись не выполнялась: фиксируем отказ с причиной ------------------
     if result.ticket is None and result.refusal is None:

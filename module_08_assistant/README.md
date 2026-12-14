@@ -32,12 +32,18 @@ promtech "По насосу НМ-205 разберись ... заведи зая�
 
 Что уже настроено в `.env.example` и почему (проверено на этом ключе):
 
-* `PROMTECH_MODEL=GigaChat-2` — на новом эндпоинте старые имена («GigaChat») отвечают
-  «No such model». Посмотреть, что доступно именно вашему ключу: `promtech --models`.
+* `PROMTECH_MODEL=GigaChat-3-Ultra` — самая сильная модель, доступная на тарифе. Проверено,
+  что function calling (вызов инструментов) поддерживают **все** доступные модели
+  (`GigaChat-3-Ultra`, `-Pro`, `-Lightning`, `GigaChat-2-Max`, `-Pro`, `GigaChat-2`), поэтому
+  выбор — про качество решений в цикле агента, а не про поддержку инструментов. Старое имя
+  `GigaChat` на новом эндпоинте отвечает `No such model`. Список моделей: `promtech --models`.
+  Если основная модель исчезнет из тарифа, прогон не упадёт: берётся следующая из
+  `PROMTECH_MODEL_FALLBACKS`.
 * `GIGACHAT_VERIFY_SSL=0` — сертификат Минцифры не входит в системные доверенные, иначе TLS
   не подтверждается. Это про сертификат, а не про ключ: ключ остаётся только в `.env`.
-* `PROMTECH_EMBED_BACKEND=local` — эмбеддинги GigaChat на тарифе `GIGACHAT_API_PERS` отвечают
-  `402 Payment Required`, поэтому семантика поиска берётся из локальной модели
+* `PROMTECH_EMBED_BACKEND=local` — эмбеддинги GigaChat на этом тарифе отвечают
+  `402 Payment Required` (проверены `Embeddings`, `Embeddings-2`, `EmbeddingsGigaR`,
+  `GigaEmbeddings-3B`), поэтому семантика поиска берётся из локальной модели
   `paraphrase-multilingual-MiniLM-L12-v2` (пакет `sentence-transformers`, ~500 МБ).
   Если его не ставить — поиск честно останется на BM25; проверить состав контура:
   `promtech --rag-mode`.

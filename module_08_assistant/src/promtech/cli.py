@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -60,30 +61,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_step(index: int, tool: str, arguments: dict[str, Any], ok: bool) -> None:
-    code = arguments.get("equipment_id") or arguments.get("query") or ""
-    mark = "ok" if ok else "ошибка"
-    print(f"  {index}. {tool}({str(code)[:60]}) [{mark}]")
-
-
 async def _run_task(task: str, args: argparse.Namespace, tools: Any, planner: Any, asker: Any) -> int:
     cfg = settings
     if args.max_steps:
         cfg.max_steps = args.max_steps
     print(f"\n=== Задача мастера ===\n{task}\n")
-    result = await run_agent(task, planner, tools, asker, cfg=cfg)
+    print(f"Планировщик: {planner.name}"
+          + (f" ({getattr(planner, 'active_model', '')})" if getattr(planner, "active_model", "") else "")
+          + f"; лимит шагов: {cfg.max_steps}", flush=True)
 
-    if not args.quiet:
-        print(f"Планировщик: {result.planner}; шагов в трассе: {len(result.trace)}")
-        if result.screening.reason:
-            print(f"Проверка до цикла: {result.screening.reason}")
-        for item in result.trace:
-            if item.get("type") == "tool_call":
-                _print_step(item["step"], item["tool"], item.get("arguments") or {}, bool(item.get("ok")))
-            elif item.get("type") == "confirmation":
-                print(f"  {item['step']}. подтверждение записи: {'да' if item['confirmed'] else 'нет'} ({item['channel']})")
-            elif item.get("type") == "refusal":
-                print(f"  {item['step']}. отказ: {item.get('reason')}")
+    started = time.time()
+
+    def on_step(entry: dict[str, Any]) -> None:
+        """Живой вывод шага: видно, на чём прогон находится прямо сейчас."""
+        kind = entry.get("type")
+        if kind == "thinking":
+            print(f"  {entry['step']}. … запрос к модели ({time.time() - started:.0f} с)", flush=True)
+        elif kind == "tool_call":
+            marker = "ok" if entry.get("ok") else "ошибка"
+            code = entry.get("arguments", {}).get("equipment_id") or entry.get("arguments", {}).get("query") or ""
+            print(f"  {entry['step']}. {entry['tool']}({str(code)[:60]}) [{marker}]", flush=True)
+        elif kind == "confirmation":
+            print(f"  {entry['step']}. подтверждение записи: {'да' if entry['confirmed'] else 'нет'} ({entry['channel']})", flush=True)
+        elif kind == "refusal":
+            print(f"  {entry['step']}. отказ: {entry.get('reason')}", flush=True)
+        elif kind == "final":
+            print(f"  {entry['step']}. итог помощника получен", flush=True)
+
+    result = await run_agent(task, planner, tools, asker, cfg=cfg, on_step=None if args.quiet else on_step)
+    print(f"\nПрогон занял {time.time() - started:.1f} с, шагов в трассе: {len(result.trace)}", flush=True)
 
     path = write_package(result, args.outbox)
     if getattr(args, "tag", None):

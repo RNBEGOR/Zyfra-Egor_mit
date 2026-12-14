@@ -33,7 +33,16 @@ class Settings:
     )
     credentials: str = field(default_factory=lambda: os.getenv("GIGACHAT_CREDENTIALS", "").strip())
     scope: str = field(default_factory=lambda: os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS").strip())
-    model: str = field(default_factory=lambda: os.getenv("PROMTECH_MODEL", "GigaChat-2").strip())
+    model: str = field(default_factory=lambda: os.getenv("PROMTECH_MODEL", "GigaChat-3-Ultra").strip())
+    model_fallbacks: list[str] = field(
+        default_factory=lambda: [
+            item.strip()
+            for item in os.getenv(
+                "PROMTECH_MODEL_FALLBACKS", "GigaChat-2-Max,GigaChat-2-Pro,GigaChat-2"
+            ).split(",")
+            if item.strip()
+        ]
+    )
     embed_model: str = field(
         default_factory=lambda: os.getenv("PROMTECH_EMBED_MODEL", "EmbeddingsGigaR").strip()
     )
@@ -42,6 +51,7 @@ class Settings:
     )
     embed_backend: str = field(default_factory=lambda: os.getenv("PROMTECH_EMBED_BACKEND", "auto").strip())
     max_steps: int = field(default_factory=lambda: int(os.getenv("PROMTECH_MAX_STEPS", "10")))
+    llm_timeout: float = field(default_factory=lambda: float(os.getenv("PROMTECH_LLM_TIMEOUT", "120")))
     use_embeddings: bool = field(default_factory=lambda: _flag("PROMTECH_USE_EMBEDDINGS", "1"))
     verify_ssl: bool = field(default_factory=lambda: _flag("GIGACHAT_VERIFY_SSL", "1"))
 

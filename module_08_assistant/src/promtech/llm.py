@@ -71,6 +71,7 @@ class ChatPlanner:
     def __init__(self, cfg: Any | None = None) -> None:
         self.cfg = cfg or settings
         self._client: Any = None
+        self.active_model: str = self.cfg.model
 
     # -- клиент ------------------------------------------------------------
     def _get_client(self) -> Any:
@@ -135,9 +136,36 @@ class ChatPlanner:
         return Decision(kind="final", text=(message.content or "").strip(), usage=usage)
 
     async def decide(self, history: Sequence[dict[str, Any]], specs: Sequence[ToolSpec]) -> Decision:
+        """Один шаг решений. Пробует основную модель, при отсутствии — запасные.
+
+        Имя модели зафиксировано в .env, но тарифы и доступные модели меняются: если
+        основная модель недоступна («No such model»), прогон не должен падать — берётся
+        следующая из списка запасных. Другие ошибки (сеть, лимиты) не прячем: их видно.
+
+        У вызова есть жёсткий таймаут: зависший запрос к модели не должен останавливать
+        весь разбор обращения — лучше честная ошибка шага, чем бесконечное ожидание.
+        """
         payload = self._payload(history, specs)
-        response = await asyncio.to_thread(self._get_client().chat, payload)
-        return self._parse(response)
+        attempts: list[str] = []
+        for model in [self.cfg.model, *self.cfg.model_fallbacks]:
+            payload.model = model
+            try:
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(self._get_client().chat, payload),
+                    timeout=self.cfg.llm_timeout,
+                )
+            except asyncio.TimeoutError:
+                attempts.append(f"{model}: нет ответа за {self.cfg.llm_timeout} с")
+                continue
+            except Exception as exc:  # noqa: BLE001 — разбираемся ниже, что это за сбой
+                text = str(exc)
+                attempts.append(f"{model}: {type(exc).__name__} {text[:80]}")
+                if "no such model" in text.lower() or "404" in text:
+                    continue  # модели нет у ключа — пробуем следующую
+                raise
+            self.active_model = model
+            return self._parse(response)
+        raise RuntimeError("ни одна модель не ответила: " + "; ".join(attempts))
 
 
 def _simplify_schema(schema: dict[str, Any] | None, depth: int = 0, root: dict[str, Any] | None = None) -> dict[str, Any]:
