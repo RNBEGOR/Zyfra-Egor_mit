@@ -15,9 +15,21 @@ import os
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import BaseModel
 
 from . import knowledge, rag, tickets
 from .config import settings
+
+
+class SourceNote(BaseModel):
+    """Источник в заявке: идентификатор документа или системы и короткое пояснение.
+
+    Отдельная модель вместо `dict` — чтобы в схеме инструмента были видны имена полей:
+    модель, которая формирует заявку, должна знать, что именно положить в evidence.
+    """
+
+    source: str
+    note: str = ""
 
 #: уровень логов сервера (WARNING по умолчанию, чтобы не засорять вывод помощника)
 _LOG_LEVEL = os.getenv("PROMTECH_MCP_LOG", "WARNING").upper()
@@ -135,14 +147,14 @@ def create_ticket(
     kind: str = "ремонт",
     priority: str = "обычный",
     reason: str = "",
-    evidence: list[dict[str, Any]] | None = None,
+    evidence: list[SourceNote] | None = None,
     confirmed_by_human: bool = False,
 ) -> dict[str, Any]:
     """Создать заявку в учёте ПромТеха. Запись в систему.
 
     Требует `confirmed_by_human=True` — подтверждение мастера смены. Без него запись не
     выполняется: это защита уровня инструмента, независимая от решений модели.
-    evidence — список источников вида [{"source": "INC-2026-001", "note": "..."}].
+    evidence — список источников: {"source": "INC-2026-001", "note": "что именно подтверждает"}.
     """
     try:
         ticket = tickets.create_ticket(
@@ -152,7 +164,7 @@ def create_ticket(
             kind=kind,
             priority=priority,
             reason=reason,
-            evidence=evidence or [],
+            evidence=[item.model_dump() for item in evidence or []],
             confirmed_by_human=confirmed_by_human,
             outbox=settings.outbox_dir,
         )

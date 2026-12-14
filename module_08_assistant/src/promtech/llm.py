@@ -91,7 +91,11 @@ class ChatPlanner:
         from gigachat.models import Chat, Function
 
         functions = [
-            Function(name=s.name, description=(s.description or s.name)[:900], parameters=s.input_schema)
+            Function(
+                name=s.name,
+                description=(s.description or s.name)[:900],
+                parameters=_simplify_schema(s.input_schema),
+            )
             for s in specs
         ]
         return Chat(
@@ -134,6 +138,60 @@ class ChatPlanner:
         payload = self._payload(history, specs)
         response = await asyncio.to_thread(self._get_client().chat, payload)
         return self._parse(response)
+
+
+def _simplify_schema(schema: dict[str, Any] | None, depth: int = 0, root: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Упрощает JSON Schema инструмента до подмножества, которое принимает GigaChat.
+
+    MCP-сервер отдаёт полноценную схему (anyOf, $ref, $defs, вложенные объекты), а
+    GigaChat ожидает простое описание аргументов. Сложные конструкции сводим к ближайшему
+    простому виду: модели важно понимать имена и типы аргументов, а не полнота схемы.
+    Ссылки `$ref` разрешаются по корневой схеме, иначе вложенный объект потерял бы поля.
+    """
+    if not isinstance(schema, dict) or depth > 4:
+        return {"type": "object", "properties": {}}
+    root = root if root is not None else schema
+
+    node = dict(schema)
+    reference = node.get("$ref")
+    if isinstance(reference, str) and reference.startswith("#/"):
+        target: Any = root
+        for part in reference.lstrip("#/").split("/"):
+            target = target.get(part) if isinstance(target, dict) else None
+        if isinstance(target, dict):
+            node = {**target, **{key: value for key, value in node.items() if key != "$ref"}}
+
+    variants = node.get("anyOf") or node.get("oneOf") or node.get("allOf")
+    if variants:
+        picked = next((v for v in variants if isinstance(v, dict) and v.get("type") != "null"), None)
+        for key in ("anyOf", "oneOf", "allOf", "$ref", "$defs", "definitions"):
+            node.pop(key, None)
+        if picked:
+            node = {**node, **picked}
+
+    declared = node.get("type")
+    if isinstance(declared, list):
+        declared = next((item for item in declared if item != "null"), "object")
+    is_object = declared == "object" or "properties" in node
+    out: dict[str, Any] = {"type": "object" if is_object else (declared or "string")}
+
+    if is_object:
+        properties: dict[str, Any] = {}
+        for name, sub in (node.get("properties") or {}).items():
+            properties[name] = _simplify_schema(sub, depth + 1, root)
+        out["properties"] = properties
+        required = [item for item in (node.get("required") or []) if item in properties]
+        if required:
+            out["required"] = required
+    elif out["type"] == "array":
+        items = node.get("items")
+        out["items"] = _simplify_schema(items, depth + 1, root) if isinstance(items, dict) else {"type": "string"}
+    elif node.get("enum"):
+        out["enum"] = [value for value in node["enum"] if isinstance(value, (str, int, float, bool))][:50]
+
+    if node.get("description"):
+        out["description"] = str(node["description"])[:300]
+    return out
 
 
 def _to_gc_messages(history: Sequence[dict[str, Any]]) -> list[Any]:
