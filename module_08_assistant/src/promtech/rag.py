@@ -162,11 +162,15 @@ class HybridIndex:
         self.bm25 = BM25([tokenize(c.text) for c in self.chunks])
         self.cache = EmbeddingCache(settings.data_dir / ".index" / "embeddings.json", embedder_name)
         self._vectors: list[list[float]] | None = None
+        self._semantic_ready = False
 
     # --- семантическая часть -------------------------------------------------
     def _ensure_vectors(self) -> bool:
-        if self._vectors is not None:
+        """Готовит векторы корпуса (из кэша или у модели). False — семантика недоступна."""
+        if self._semantic_ready:
             return True
+        if self._vectors is not None:
+            return False  # уже пробовали и не вышло — не долбим модель на каждом запросе
         if not self.embedder:
             return False
         texts = [c.text for c in self.chunks]
@@ -175,15 +179,19 @@ class HybridIndex:
         if missing:
             try:
                 fresh = self.embedder([texts[i] for i in missing])
-            except Exception:  # сеть/ключ/лимиты — не рушим контур, остаёмся на BM25
+            except Exception as exc:  # сеть/ключ/лимиты — не рушим контур, остаёмся на BM25
+                self._vectors = []
+                self.embedder_note = self.embedder_note or f"{type(exc).__name__}: {str(exc)[:80]}"
                 return False
             if len(fresh) != len(missing):
+                self._vectors = []
                 return False
             self.cache.put_many((texts[i], vec) for i, vec in zip(missing, fresh))
             for i, vec in zip(missing, fresh):
                 vectors[i] = vec
         self._vectors = [v or [] for v in vectors]
-        return all(self._vectors)
+        self._semantic_ready = all(self._vectors)
+        return self._semantic_ready
 
     def search(self, query: str, top_k: int = 5, doc_type: str | None = None) -> list[Hit]:
         if not self.chunks:
@@ -218,11 +226,16 @@ class HybridIndex:
 
     @property
     def mode(self) -> str:
-        if self._vectors:
+        """Честное описание контура: BM25, гибрид или почему семантики нет.
+
+        Векторы строятся лениво, поэтому здесь же делается попытка их подготовить —
+        иначе «режим» описывал бы состояние, которого ещё не было.
+        """
+        if not self.embedder:
+            return f"BM25 (семантика выключена: {self.embedder_note or 'не задана'})"
+        if self._ensure_vectors():
             return f"BM25 + {self.embedder_name}"
-        if self.embedder:
-            return f"BM25 (семантика недоступна: {self.embedder_note or 'ошибка модели'})"
-        return f"BM25 (семантика выключена: {self.embedder_note or 'не задана'})"
+        return f"BM25 (семантика недоступна: {self.embedder_note or 'модель не дала векторы'})"
 
 
 def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, str, str]:
@@ -250,7 +263,12 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
             try:
                 from sentence_transformers import SentenceTransformer
 
-                model = SentenceTransformer(settings.local_embed_model)
+                # Сначала пробуем взять модель с диска: она уже скачана, а обращение
+                # к HuggingFace за метаданными ловит rate-limit (429) и роняет загрузку.
+                try:
+                    model = SentenceTransformer(settings.local_embed_model, local_files_only=True)
+                except Exception:  # первый запуск: модели ещё нет локально — качаем
+                    model = SentenceTransformer(settings.local_embed_model)
 
                 def encode_local(texts: list[str]) -> list[list[float]]:
                     vectors = model.encode(texts, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
@@ -258,7 +276,7 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
 
                 return encode_local, f"локальные эмбеддинги ({settings.local_embed_model})", ""
             except Exception as exc:  # noqa: BLE001 — нет пакета, нет модели, нет места на диске
-                errors.append(f"local: {type(exc).__name__}")
+                errors.append(f"local: {type(exc).__name__} {str(exc)[:80]}")
         elif backend == "gigachat":
             if not settings.has_llm:
                 errors.append("gigachat: нет ключа GIGACHAT_CREDENTIALS")

@@ -69,7 +69,12 @@ class SentenceTransformerEmbedder(Embedder):
     def __init__(self, model_name: str = ST_MODEL) -> None:
         from sentence_transformers import SentenceTransformer
 
-        self._model = SentenceTransformer(model_name)
+        # Сначала берём модель с диска (она уже скачана), и только если её там нет —
+        # идём в сеть: обращение к HuggingFace за метаданными легко ловит rate-limit (429).
+        try:
+            self._model = SentenceTransformer(model_name, local_files_only=True)
+        except Exception:
+            self._model = SentenceTransformer(model_name)
         self.name = model_name
         self.dimension = int(self._model.get_sentence_embedding_dimension())
 
