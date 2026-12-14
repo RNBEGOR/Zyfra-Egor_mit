@@ -12,7 +12,6 @@ python parse_documents.py --local data/sources   :: PDF -> корпус (без 
 python generate_corpus.py                        :: внутренние документы ПромТеха (регламенты, карточки, инциденты)
 python ingestion.py --embedded                   :: чанки + эмбеддинги -> Qdrant (резервный режим без Docker)
 python vector_store.py --embedded                :: поиск, фильтр по типу документа, метрики качества
-python -m pytest -q                              :: если доступен набор тестов модуля
 ```
 
 Qdrant в Docker (основной режим из задания):
@@ -34,6 +33,7 @@ python ingestion.py        :: без --embedded
 | `vector_store.py` | 1 | Два своих запроса: рабочий («какой допустимый износ уплотнений») и каверзный (про журнал учёта, где слова есть в двух документах) |
 | `vector_store.py` | 2 | Фильтр `doc_type` в `search()`: поиск умеет ограничиваться типом документа |
 | `vector_store.py` | 3 | `MIN_SCORE`: порог уверенности выставлен по цифрам блока «ПОРОГ УВЕРЕННОСТИ» |
+| `embeddings_demo.py` | 1–3 | Пары фраз для практики ПромТеха: 3 близкие, 3 далёкие, 3 ловушки на общих словах; цифры замера — в [REFLECTION.md](REFLECTION.md) |
 
 ## Про эмбеддинги (`embeddings.py`)
 
