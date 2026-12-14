@@ -238,5 +238,5 @@ module_08_assistant/
     └── tickets/                журнал учёта (созданные заявки)
 ```
 
-Записка к проекту: [`REPORT.md`](REPORT.md). Подготовка к защите: [`DEFENSE_NOTES.md`](DEFENSE_NOTES.md).
+Записка к проекту: [`REPORT.md`](REPORT.md).
 Политика секретов: [`../SECURITY.md`](../SECURITY.md).

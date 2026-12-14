@@ -11,8 +11,7 @@
 | [`tools/`](tools/) | Сканер секретов (`scan_secrets.py`), проверка перед коммитом | `python tools/scan_secrets.py` |
 
 Финальный проект — основной документ по нему: [`module_08_assistant/README.md`](module_08_assistant/README.md),
-записка — [`module_08_assistant/REPORT.md`](module_08_assistant/REPORT.md),
-подготовка к защите — [`module_08_assistant/DEFENSE_NOTES.md`](module_08_assistant/DEFENSE_NOTES.md).
+записка — [`module_08_assistant/REPORT.md`](module_08_assistant/REPORT.md).
 
 ## Быстрый старт финального проекта
 
