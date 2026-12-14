@@ -119,7 +119,12 @@ def get_equipment_card(equipment_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def search_corpus(query: str, top_k: int = 5, doc_type: str = "") -> dict[str, Any]:
+def search_corpus(
+    query: str,
+    top_k: int = 5,
+    doc_type: str = "",
+    query_vector: list[float] | None = None,
+) -> dict[str, Any]:
     """Поиск по корпусу ПромТеха (регламенты, карточки, инциденты).
 
     Гибридный поиск: BM25 + эмбеддинги. Возвращает фрагменты с идентификаторами
@@ -127,16 +132,19 @@ def search_corpus(query: str, top_k: int = 5, doc_type: str = "") -> dict[str, A
     doc_type: «регламент», «карточка оборудования», «запись инцидента» или пусто.
     """
     index = rag.get_index()
-    hits = index.search(query, top_k=top_k, doc_type=doc_type or None)
+    # query_vector — служебный параметр транспорта: его заполняет клиент, который держит
+    # модель эмбеддингов (этот процесс её не грузит). В схему для модели он не попадает —
+    # см. mcp_client.HIDDEN_ARGUMENTS.
+    hits = index.search(query, top_k=top_k, doc_type=doc_type or None, query_vector=query_vector)
     if not hits:
         return {
             "found": False,
             "query": query,
-            "mode": index.mode,
+            "mode": index.last_mode or index.mode,
             "message": "в корпусе нет фрагментов, подходящих под запрос",
             "results": [],
         }
-    return {"found": True, "query": query, "mode": index.mode, "results": [h.as_dict() for h in hits]}
+    return {"found": True, "query": query, "mode": index.last_mode or index.mode, "results": [h.as_dict() for h in hits]}
 
 
 @mcp.tool()

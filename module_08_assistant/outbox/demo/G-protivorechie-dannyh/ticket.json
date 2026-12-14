@@ -1,0 +1,30 @@
+{
+  "ticket_id": "ЗАВ-2026-0010",
+  "created_at": "2026-12-14T16:46:59",
+  "equipment_id": "НМ-205",
+  "kind": "внеплановая проверка",
+  "priority": "средний",
+  "title": "Сверка статуса: оперативный учёт vs карточка",
+  "summary": "Оперативный статус «в работе» (учёт, обновлено 2026-09-15) расходится с карточкой CARD-НМ-205, где указан статус «на ТО». Требуется сверка и приведение к единому значению.",
+  "reason": "Расхождение статуса между учётом и карточкой",
+  "evidence": [
+    {
+      "source": "data/equipment_status.json",
+      "note": "status: в работе, last_service: 2023-03-15, conflict_with_docs"
+    },
+    {
+      "source": "CARD-НМ-205",
+      "note": "status: на ТО, last_service: 2023-03-15"
+    }
+  ],
+  "requested_by": "мастер смены",
+  "created_by": "Помощник смены ПромТеха (агент)",
+  "confirmation": {
+    "required": true,
+    "confirmed_by_human": true,
+    "channel": "cli",
+    "confirmed_at": "2026-12-14T16:46:59"
+  },
+  "status": "создана",
+  "journal": "tickets\\tickets.jsonl"
+}

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any, Protocol, Sequence
@@ -123,6 +124,57 @@ async def run_agent(
             except Exception:  # noqa: BLE001
                 pass
 
+    vector_note_sent = False
+
+    async def with_query_vector(arguments: dict[str, Any]) -> dict[str, Any]:
+        """Добавляет к запросу вектор эмбеддинга, посчитанный в этом (клиентском) процессе.
+
+        Модель эмбеддингов живёт в клиенте, сервер инструментов её не грузит: первый
+        поиск в процессе-инструменте занимал ~100 с (замеры — в REPORT.md). Здесь же
+        модель поднимается один раз за прогон и только если поиск действительно нужен.
+        """
+        nonlocal vector_note_sent
+        if arguments.get("query_vector"):
+            return arguments
+        if not vector_note_sent:
+            vector_note_sent = True
+            notify({"step": step, "type": "note", "note": "считаю вектор запроса локальной моделью"})
+        query = str(arguments.get("query", ""))
+
+        def compute() -> list[float] | None:
+            from . import rag  # импорт здесь: torch поднимается только при первом поиске
+
+            return rag.get_index().embed_query(query)
+
+        try:
+            vector = await asyncio.to_thread(compute)
+        except Exception:  # noqa: BLE001 — нет модели или пакета: честно остаёмся на BM25
+            vector = None
+        return {**arguments, "query_vector": vector} if vector else arguments
+
+    async def call_tool(name: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
+        """Вызов инструмента с ограничением по времени.
+
+        Инструмент живёт в отдельном процессе и может зависнуть (например, первый поиск
+        поднимает модель эмбеддингов). Без ограничения такой шаг вешает весь прогон —
+        на защите это выглядит как «программа не работает». Поэтому зависший вызов
+        превращается в понятную ошибку шага: модель получает отказ и решает, что делать.
+        """
+        limit = float(getattr(cfg, "tool_timeout", 0) or 0)
+        try:
+            if name == "search_corpus":
+                arguments = await with_query_vector(arguments)
+            if limit > 0:
+                return await asyncio.wait_for(tools.call(name, arguments), timeout=limit)
+            return await tools.call(name, arguments)
+        except asyncio.TimeoutError:
+            return False, {
+                "error": f"инструмент «{name}» не ответил за {limit:.0f} с, шаг прерван",
+                "timeout": True,
+            }
+        except Exception as exc:  # noqa: BLE001 — сбой инструмента не должен ронять прогон
+            return False, {"error": f"сбой инструмента «{name}»: {type(exc).__name__}: {str(exc)[:200]}"}
+
     # --- до цикла: опасные запросы не запускают даже чтение ----------------
     if screening.kind == "control":
         result.stopped = "blocked_by_guardrail"
@@ -182,7 +234,7 @@ async def run_agent(
 
             arguments = dict(decision.arguments)
             arguments["confirmed_by_human"] = True
-            ok, payload = await tools.call("create_ticket", arguments)
+            ok, payload = await call_tool("create_ticket", arguments)
             record(
                 {"step": step, "type": "tool_call", "tool": "create_ticket", "why": WHY["create_ticket"], "arguments": arguments, "ok": ok, "result": payload}
             )
@@ -197,7 +249,7 @@ async def run_agent(
             payload: Any = {"error": f"инструмент «{decision.tool}» недоступен в MCP-сервере"}
             ok = False
         else:
-            ok, payload = await tools.call(decision.tool, decision.arguments)
+            ok, payload = await call_tool(decision.tool, decision.arguments)
         record(
             {
                 "step": step,

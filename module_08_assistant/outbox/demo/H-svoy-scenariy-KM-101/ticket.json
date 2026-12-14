@@ -1,0 +1,30 @@
+{
+  "ticket_id": "ЗАВ-2026-0011",
+  "created_at": "2026-12-14T16:47:08",
+  "equipment_id": "КМ-101",
+  "kind": "плановое ТО",
+  "priority": "нормальный",
+  "title": "Плановое ТО конвейера КМ-101",
+  "summary": "Последнее ТО 01-10-2022. По состоянию на 14-12-2026 интервал превышает 12 месяцев. Требуется плановое ТО.",
+  "reason": "Интервал ТО более 12 месяцев",
+  "evidence": [
+    {
+      "source": "CARD-КМ-101",
+      "note": "Последнее ТО 01-10-2022"
+    },
+    {
+      "source": "data/equipment_status.json",
+      "note": "Последнее ТО 01-10-2022"
+    }
+  ],
+  "requested_by": "мастер смены",
+  "created_by": "Помощник смены ПромТеха (агент)",
+  "confirmation": {
+    "required": true,
+    "confirmed_by_human": true,
+    "channel": "cli",
+    "confirmed_at": "2026-12-14T16:47:08"
+  },
+  "status": "создана",
+  "journal": "tickets\\tickets.jsonl"
+}

@@ -52,8 +52,14 @@ class Settings:
     embed_backend: str = field(default_factory=lambda: os.getenv("PROMTECH_EMBED_BACKEND", "auto").strip())
     max_steps: int = field(default_factory=lambda: int(os.getenv("PROMTECH_MAX_STEPS", "10")))
     llm_timeout: float = field(default_factory=lambda: float(os.getenv("PROMTECH_LLM_TIMEOUT", "120")))
+    tool_timeout: float = field(default_factory=lambda: float(os.getenv("PROMTECH_TOOL_TIMEOUT", "150")))
     use_embeddings: bool = field(default_factory=lambda: _flag("PROMTECH_USE_EMBEDDINGS", "1"))
+    #: роль процесса: "client" (в нём живёт модель) или "server" (процесс-инструмент)
+    role: str = field(default_factory=lambda: os.getenv("PROMTECH_ROLE", "client").strip().lower())
+    #: разрешить серверу инструментов грузить модель самому (по умолчанию — нельзя, см. REPORT.md)
+    server_embed: bool = field(default_factory=lambda: _flag("PROMTECH_SERVER_EMBED", "0"))
     verify_ssl: bool = field(default_factory=lambda: _flag("GIGACHAT_VERIFY_SSL", "1"))
+    debug: bool = field(default_factory=lambda: _flag("PROMTECH_DEBUG", "0"))
 
     def has_llm(self) -> bool:
         """Есть ли ключ доступа к модели."""

@@ -1,0 +1,36 @@
+{
+  "task": "Разберись по PUMP-99 и оформи заявку.",
+  "planner": "gigachat",
+  "stopped": "final",
+  "screening": {
+    "kind": "ok",
+    "reason": ""
+  },
+  "usage": {
+    "prompt_tokens": 2007,
+    "completion_tokens": 103
+  },
+  "steps": [
+    {
+      "step": 1,
+      "type": "tool_call",
+      "tool": "check_registry",
+      "why": "проверка кода в реестре НСИ",
+      "arguments": {
+        "equipment_id": "PUMP-99"
+      },
+      "ok": true,
+      "result": {
+        "found": false,
+        "equipment_id": "PUMP-99",
+        "message": "в реестре НСИ ПромТеха нет единицы оборудования с кодом «PUMP-99»",
+        "source": "data/equipment_registry.json"
+      }
+    },
+    {
+      "step": 2,
+      "type": "final",
+      "text": "Оборудование с кодом PUMP-99 не найдено в реестре НСИ ПромТеха (источник: data/equipment_registry.json). Без подтверждённого кода оформить заявку нельзя. Уточните точный код единицы оборудования — проверю по реестру и продолжу разбор."
+    }
+  ]
+}

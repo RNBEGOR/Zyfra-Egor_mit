@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -16,7 +17,25 @@ from typing import Any, AsyncIterator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from .config import ROOT
+from .config import ROOT, settings
+
+#: параметры транспорта: клиент заполняет их сам, модели их видеть не нужно
+HIDDEN_ARGUMENTS: dict[str, set[str]] = {"search_corpus": {"query_vector"}}
+
+
+def _visible_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """Схема инструмента без служебных параметров — именно её видит модель."""
+    hidden = HIDDEN_ARGUMENTS.get(name)
+    if not hidden:
+        return schema
+    cleaned = copy.deepcopy(schema)
+    properties = cleaned.get("properties") or {}
+    for item in hidden:
+        properties.pop(item, None)
+    required = cleaned.get("required")
+    if isinstance(required, list):
+        cleaned["required"] = [item for item in required if item not in hidden]
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -37,7 +56,9 @@ class ToolPlane:
             ToolSpec(
                 name=t.name,
                 description=(t.description or "").strip(),
-                input_schema=getattr(t, "inputSchema", None) or {"type": "object", "properties": {}},
+                input_schema=_visible_schema(
+                    t.name, getattr(t, "inputSchema", None) or {"type": "object", "properties": {}}
+                ),
             )
             for t in tools
         ]
@@ -83,7 +104,15 @@ def _server_params() -> StdioServerParameters:
     env = dict(os.environ)
     src = str(ROOT / "src")
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env["PYTHONIOENCODING"] = env.get("PYTHONIOENCODING", "utf-8")
+    # роль процесса: сервер инструментов модель эмбеддингов не загружает, вектор запроса
+    # ему передаёт клиент (иначе первый поиск стоит ~100 с, см. REPORT.md)
+    env["PROMTECH_ROLE"] = "server"
+    # Модель эмбеддингов лежит на диске, сеть для неё не нужна. Без этого сервер
+    # инструментов на первом поиске ждёт HuggingFace (rate-limit 429 с ретраями).
+    if (settings.data_dir / ".index" / "embeddings.json").exists():
+        env.setdefault("HF_HUB_OFFLINE", "1")
+        env.setdefault("TRANSFORMERS_OFFLINE", "1")
     return StdioServerParameters(command=sys.executable, args=["-m", "promtech.mcp_server"], env=env, cwd=str(ROOT))
 
 

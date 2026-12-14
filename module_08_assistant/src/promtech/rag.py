@@ -18,7 +18,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
+import sys
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -163,8 +166,57 @@ class HybridIndex:
         self.cache = EmbeddingCache(settings.data_dir / ".index" / "embeddings.json", embedder_name)
         self._vectors: list[list[float]] | None = None
         self._semantic_ready = False
+        #: чем именно был последний поиск (BM25 или гибрид) — это и показывается в ответе
+        self.last_mode = ""
 
     # --- семантическая часть -------------------------------------------------
+    def _cached_vectors(self) -> list[list[float]] | None:
+        """Векторы всех чанков из кэша на диске — без модели.
+
+        Так семантику может считать процесс, который модель не загружает: сервер
+        инструментов. Вектор запроса ему передаёт клиент (см. `semantic_scores`).
+        """
+        if self._vectors:
+            return self._vectors
+        if not self.chunks:
+            return None
+        vectors = [self.cache.get(c.text) for c in self.chunks]
+        if any(v is None for v in vectors):
+            return None
+        self._vectors = [v for v in vectors if v is not None]
+        return self._vectors
+
+    def semantic_scores(self, query_vector: Sequence[float]) -> list[float] | None:
+        """Косинус между вектором запроса и векторами чанков, нормированный в 0..1.
+
+        None — векторов корпуса нет (кэш не построен): остаётся только BM25.
+        """
+        vectors = self._cached_vectors()
+        if not vectors:
+            return None
+        raw = [_cosine(query_vector, v) for v in vectors]
+        best = max(raw) if raw else 0.0
+        if best <= 0:
+            return None
+        return [max(0.0, r) / best for r in raw]
+
+    def _query_vector(self, query: str) -> list[float] | None:
+        """Вектор запроса своей моделью — если модель доступна в этом процессе."""
+        if not self.embedder or not self._ensure_vectors():
+            return None
+        try:
+            return list(self.embedder([query])[0])
+        except Exception:  # noqa: BLE001 — модель не ответила: работаем на BM25
+            return None
+
+    def embed_query(self, text: str) -> list[float] | None:
+        """Публичная точка для клиента: вектор запроса + заодно кэш векторов корпуса."""
+        return self._query_vector(text)
+
+    def prepare_vectors(self) -> bool:
+        """Строит и кэширует векторы всего корпуса (в клиенте — моделью, в сервере — нечем)."""
+        return self._ensure_vectors()
+
     def _ensure_vectors(self) -> bool:
         """Готовит векторы корпуса (из кэша или у модели). False — семантика недоступна."""
         if self._semantic_ready:
@@ -174,14 +226,18 @@ class HybridIndex:
         if not self.embedder:
             return False
         texts = [c.text for c in self.chunks]
+        started = time.perf_counter()
         vectors: list[list[float] | None] = [self.cache.get(t) for t in texts]
         missing = [i for i, v in enumerate(vectors) if v is None]
+        debug = settings.debug
         if missing:
             try:
                 fresh = self.embedder([texts[i] for i in missing])
             except Exception as exc:  # сеть/ключ/лимиты — не рушим контур, остаёмся на BM25
                 self._vectors = []
                 self.embedder_note = self.embedder_note or f"{type(exc).__name__}: {str(exc)[:80]}"
+                if debug:
+                    print(f"[rag] семантика недоступна: {self.embedder_note}", file=sys.stderr, flush=True)
                 return False
             if len(fresh) != len(missing):
                 self._vectors = []
@@ -191,9 +247,23 @@ class HybridIndex:
                 vectors[i] = vec
         self._vectors = [v or [] for v in vectors]
         self._semantic_ready = all(self._vectors)
+        if debug:
+            print(
+                f"[rag] векторы готовы за {time.perf_counter() - started:.1f} с: из кэша "
+                f"{len(texts) - len(missing)}, посчитано {len(missing)}, контур: {self.mode}",
+                file=sys.stderr,
+                flush=True,
+            )
         return self._semantic_ready
 
-    def search(self, query: str, top_k: int = 5, doc_type: str | None = None) -> list[Hit]:
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        doc_type: str | None = None,
+        query_vector: Sequence[float] | None = None,
+    ) -> list[Hit]:
+        """Поиск по корпусу. `query_vector` — вектор запроса от клиента (если он его посчитал)."""
         if not self.chunks:
             return []
         q_tokens = tokenize(query)
@@ -202,15 +272,15 @@ class HybridIndex:
         lex_norm = [s / max_lex if max_lex > 0 else 0.0 for s in lexical]
 
         semantic: list[float] | None = None
-        if q_tokens and self._ensure_vectors():
-            try:
-                q_vec = self.embedder([query])[0]  # type: ignore[misc]
-            except Exception:
-                q_vec = None
-            if q_vec:
-                raw = [_cosine(q_vec, v) for v in self._vectors or []]
-                best = max(raw) if raw else 0.0
-                semantic = [max(0.0, r) / best if best > 0 else 0.0 for r in raw]
+        if q_tokens:
+            vector = list(query_vector) if query_vector else self._query_vector(query)
+            if vector:
+                semantic = self.semantic_scores(vector)
+        if semantic is not None:
+            source = "вектор запроса от клиента" if query_vector else "вектор запроса посчитан здесь"
+            self.last_mode = f"BM25 + {self.embedder_name} ({source})"
+        else:
+            self.last_mode = "BM25 (семантика в этом запросе не участвовала: нет вектора запроса или кэша векторов)"
 
         hits: list[Hit] = []
         for i, chunk in enumerate(self.chunks):
@@ -229,13 +299,30 @@ class HybridIndex:
         """Честное описание контура: BM25, гибрид или почему семантики нет.
 
         Векторы строятся лениво, поэтому здесь же делается попытка их подготовить —
-        иначе «режим» описывал бы состояние, которого ещё не было.
+        иначе «режим» описывал бы состояние, которого ещё не было. Если модель живёт
+        не в этом процессе (сервер инструментов), честно говорим, откуда векторы.
         """
-        if not self.embedder:
-            return f"BM25 (семантика выключена: {self.embedder_note or 'не задана'})"
-        if self._ensure_vectors():
-            return f"BM25 + {self.embedder_name}"
-        return f"BM25 (семантика недоступна: {self.embedder_note or 'модель не дала векторы'})"
+        if self.embedder:
+            if self._ensure_vectors():
+                return f"BM25 + {self.embedder_name}"
+            return f"BM25 (семантика недоступна: {self.embedder_note or 'модель не дала векторы'})"
+        if self._cached_vectors():
+            return f"BM25 + {self.embedder_name} (векторы корпуса из кэша, вектор запроса — от клиента)"
+        return f"BM25 (семантика выключена: {self.embedder_note or 'источник семантики не задан'})"
+
+
+def _semantic_name_hint() -> str:
+    """Имя контура семантики, которое построил бы клиент.
+
+    Нужно серверу инструментов: он модель не загружает, но обязан назвать кэш так же,
+    как клиент, иначе кэш векторов не совпадёт и семантика молча отключится.
+    """
+    backend = settings.embed_backend.lower()
+    if backend == "gigachat":
+        return f"эмбеддинги GigaChat ({settings.embed_model})"
+    if backend in {"local", "auto"}:
+        return f"локальные эмбеддинги ({settings.local_embed_model})"
+    return "BM25"
 
 
 def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, str, str]:
@@ -250,6 +337,15 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
     if not settings.use_embeddings:
         return None, "BM25", "эмбеддинги отключены (PROMTECH_USE_EMBEDDINGS=0)"
 
+    if getattr(settings, "role", "client") == "server" and not getattr(settings, "server_embed", False):
+        # Процесс-инструмент не тянет torch: на этой машине загрузка C-расширений numpy
+        # внутри него занимала ~100 с (замеры — в REPORT.md). Вектор запроса считает
+        # клиент, векторы корпуса сервер берёт из кэша на диске.
+        return None, _semantic_name_hint(), (
+            "модель эмбеддингов не загружается в процессе-инструменте: "
+            "вектор запроса считает клиент, векторы корпуса — из кэша"
+        )
+
     order = {
         "local": ["local"],
         "gigachat": ["gigachat"],
@@ -263,11 +359,22 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
             try:
                 from sentence_transformers import SentenceTransformer
 
-                # Сначала пробуем взять модель с диска: она уже скачана, а обращение
-                # к HuggingFace за метаданными ловит rate-limit (429) и роняет загрузку.
+                # Модель уже на диске — сеть для неё не нужна. Но sentence-transformers
+                # всё равно ходит на HuggingFace за метаданными, и на rate-limit (429)
+                # уходит в ретраи с нарастающими паузами: в отдельном процессе это
+                # превращалось в 100 секунд ожидания на первом поиске. Поэтому сначала
+                # пробуем полностью офлайн, и только если модели локально нет — идём в сеть.
+                saved = {key: os.environ.get(key) for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")}
+                os.environ["HF_HUB_OFFLINE"] = "1"
+                os.environ["TRANSFORMERS_OFFLINE"] = "1"
                 try:
                     model = SentenceTransformer(settings.local_embed_model, local_files_only=True)
-                except Exception:  # первый запуск: модели ещё нет локально — качаем
+                except Exception:
+                    for key, value in saved.items():
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
                     model = SentenceTransformer(settings.local_embed_model)
 
                 def encode_local(texts: list[str]) -> list[list[float]]:
@@ -276,7 +383,10 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
 
                 return encode_local, f"локальные эмбеддинги ({settings.local_embed_model})", ""
             except Exception as exc:  # noqa: BLE001 — нет пакета, нет модели, нет места на диске
-                errors.append(f"local: {type(exc).__name__} {str(exc)[:80]}")
+                detail = f"{type(exc).__name__}: {str(exc)[:120]}"
+                errors.append(f"local: {detail}")
+                if settings.debug:
+                    print(f"[rag] локальные эмбеддинги недоступны: {detail}", file=sys.stderr, flush=True)
         elif backend == "gigachat":
             if not settings.has_llm:
                 errors.append("gigachat: нет ключа GIGACHAT_CREDENTIALS")
@@ -295,5 +405,14 @@ def make_embedder() -> tuple[Callable[[list[str]], list[list[float]]] | None, st
 @lru_cache(maxsize=1)
 def get_index() -> HybridIndex:
     """Индекс строится один раз на процесс."""
+    started = time.perf_counter()
     embedder, name, note = make_embedder()
-    return HybridIndex(load_corpus(), embedder=embedder, embedder_name=name, embedder_note=note)
+    index = HybridIndex(load_corpus(), embedder=embedder, embedder_name=name, embedder_note=note)
+    if settings.debug:
+        print(
+            f"[rag] контур: {name}; чанков: {len(index.chunks)}; сборка за {time.perf_counter() - started:.1f} с"
+            + (f"; причина резерва: {note}" if note else ""),
+            file=sys.stderr,
+            flush=True,
+        )
+    return index

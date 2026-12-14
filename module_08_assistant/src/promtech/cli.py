@@ -85,6 +85,8 @@ async def _run_task(task: str, args: argparse.Namespace, tools: Any, planner: An
             print(f"  {entry['step']}. подтверждение записи: {'да' if entry['confirmed'] else 'нет'} ({entry['channel']})", flush=True)
         elif kind == "refusal":
             print(f"  {entry['step']}. отказ: {entry.get('reason')}", flush=True)
+        elif kind == "note":
+            print(f"  {entry['step']}. {entry.get('note')} ({time.time() - started:.0f} с)", flush=True)
         elif kind == "final":
             print(f"  {entry['step']}. итог помощника получен", flush=True)
 

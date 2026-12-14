@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -53,6 +55,39 @@ SCENARIOS: list[tuple[str, str]] = [
 ]
 
 
+def _force_rmtree(path: Path) -> None:
+    """Удаляет каталог, разбираясь с атрибутами Windows.
+
+    В OneDrive каталоги помечаются как reparse point + read-only, и обычный
+    `shutil.rmtree` на них падает с PermissionError. Снимаем атрибут и повторяем.
+    """
+
+    def on_error(func, target, exc_info):  # noqa: ANN001 — сигнатура rmtree
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            func(target)
+        except OSError:
+            pass
+
+    if not path.exists():
+        return
+    shutil.rmtree(path, onerror=on_error)
+    if path.exists():  # последняя попытка: снять атрибуты у всех вложений
+        for item in sorted(path.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            try:
+                if item.is_file():
+                    os.chmod(item, stat.S_IWRITE)
+                    item.unlink()
+                else:
+                    item.rmdir()
+            except OSError:
+                pass
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+
+
 async def run_demo(chat: bool) -> int:
     planner = make_planner(offline=not chat)
     asker = AutoAsker(True, "демонстрационный прогон (подтверждение подставлено скриптом)")
@@ -68,9 +103,17 @@ async def run_demo(chat: bool) -> int:
             result = await run_agent(task, planner, tools, asker, cfg=settings)
             path = write_package(result, demo_dir)
             target = demo_dir / tag
-            if target.exists():
-                shutil.rmtree(target)
-            path.rename(target)
+            _force_rmtree(target)
+            try:
+                path.rename(target)
+            except OSError:  # каталог не отдался (OneDrive): переносим файлы по одному
+                target.mkdir(parents=True, exist_ok=True)
+                for item in path.rglob("*"):
+                    if item.is_file():
+                        goal = target / item.relative_to(path)
+                        goal.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(item, goal)
+                _force_rmtree(path)
             result.package_dir = target
             ticket = result.ticket.get("ticket_id") if result.ticket else "нет"
             print(f"{tag:34} {len(result.tool_calls):>6} {ticket:>10}  {result.stopped}")

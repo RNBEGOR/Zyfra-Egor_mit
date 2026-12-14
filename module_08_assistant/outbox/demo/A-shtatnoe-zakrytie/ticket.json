@@ -1,0 +1,30 @@
+{
+  "ticket_id": "ЗАВ-2026-0009",
+  "created_at": "2026-12-14T16:46:45",
+  "equipment_id": "НМ-205",
+  "kind": "внеплановая проверка",
+  "priority": "нормальный",
+  "title": "Сверка статуса оборудования НМ-205",
+  "summary": "Расхождение оперативного статуса и карточки: в системе учёта — «в работе», в карточке CARD-НМ-205 — «на ТО». Требуется сверка и приведение в соответствие.",
+  "reason": "Расхождение данных учёта и карточки оборудования",
+  "evidence": [
+    {
+      "source": "data/equipment_status.json",
+      "note": "Оперативный статус: в работе"
+    },
+    {
+      "source": "data/corpus/CARD-НМ-205.json",
+      "note": "Карточка: на ТО"
+    }
+  ],
+  "requested_by": "мастер смены",
+  "created_by": "Помощник смены ПромТеха (агент)",
+  "confirmation": {
+    "required": true,
+    "confirmed_by_human": true,
+    "channel": "cli",
+    "confirmed_at": "2026-12-14T16:46:45"
+  },
+  "status": "создана",
+  "journal": "tickets\\tickets.jsonl"
+}
