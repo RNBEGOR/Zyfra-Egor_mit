@@ -1,0 +1,41 @@
+# ─── секреты: не попадают в репозиторий никогда ───────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+credentials*.json
+credentials*.txt
+secrets.*
+
+# ─── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.rag_cache/
+
+# ─── редакторы и ОС ───────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini
+
+# ─── прогоны помощника: коммитим только демонстрационные пакеты ──────────────
+module_08_assistant/outbox/*
+!module_08_assistant/outbox/README.md
+!module_08_assistant/outbox/demo/
+module_08_assistant/outbox/tickets/
+module_08_assistant/data/.index/
+
+# ─── локальная база Qdrant (модуль 3) ─────────────────────────────────────────
+module_03_rag/qdrant_chunks/
+module_06_mcp/outbox/

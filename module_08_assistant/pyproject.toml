@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promtech-shift-assistant"
+version = "1.0.0"
+description = "Помощник смены ПромТеха — финальный проект курса «ИИ в ПромТехе»"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0,<2",
+    "gigachat>=0.1.35",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+local-embeddings = ["sentence-transformers>=5.0.0"]
+
+[project.scripts]
+promtech = "promtech.cli:main"
+promtech-mcp = "promtech.mcp_server:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

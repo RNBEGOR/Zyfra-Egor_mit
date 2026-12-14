@@ -1,0 +1,16 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.rag_cache/
+
+# рабочие прогоны не коммитим, кроме демонстрационных пакетов
+outbox/*
+!outbox/README.md
+!outbox/demo/
+!outbox/tickets/
+outbox/tickets/*
+!outbox/tickets/.gitkeep

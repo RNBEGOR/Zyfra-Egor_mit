@@ -1,0 +1,10 @@
+# Обязательные зависимости контура.
+mcp>=1.2.0,<2
+gigachat>=0.1.35
+python-dotenv>=1.0.1
+pytest>=8.0.0
+
+# Семантическая часть поиска (RAG). Можно не ставить: тогда поиск работает на BM25,
+# а система честно сообщает об этом (python -m promtech --rag-mode).
+# Нужна для локальной модели paraphrase-multilingual-MiniLM-L12-v2 (~500 МБ, тянет torch).
+sentence-transformers>=5.0.0

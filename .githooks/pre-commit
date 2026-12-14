@@ -1,0 +1,19 @@
+#!/bin/sh
+# pre-commit: не пропускает в коммит ключи, пароли и токены.
+# Подключение (один раз на клон репозитория):
+#   git config core.hooksPath .githooks
+# Обход (только осознанно):
+#   git commit --no-verify
+
+set -e
+
+if command -v python >/dev/null 2>&1; then
+  PY=python
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+else
+  echo "pre-commit: не найден python, проверка секретов пропущена" >&2
+  exit 0
+fi
+
+"$PY" tools/scan_secrets.py --staged
